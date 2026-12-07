@@ -1,0 +1,12 @@
+flowchart TD
+  hit["A hunt returns an entity<br/>IP, account, app or server"] --> auth{"Authorised test<br/>on the schedule?"}
+  auth -- yes --> close["Record and close<br/>Allow-list the source"]
+  auth -- no --> score["Add the points for every<br/>hunt that names the entity"]
+  score --> two{"Two evidence types<br/>inside 3 hours?"}
+  two -- yes --> contain
+  two -- no --> total{"Total score"}
+  total -- "8 or more" --> contain["Contain now<br/>revoke, rotate, isolate"]
+  total -- "5 to 7" --> incident["Open an incident<br/>and investigate"]
+  total -- "under 5" --> lead["Keep as a lead<br/>Tune the hunt"]
+  contain --> preserve["Export the matching logs<br/>before retention expires"]
+  incident --> preserve

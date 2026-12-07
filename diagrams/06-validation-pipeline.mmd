@@ -1,0 +1,11 @@
+flowchart LR
+  docs["Microsoft table reference<br/>azure-monitor-docs"] -- "build-schema.js" --> schema["schemas/tables.json<br/>column names and types"]
+  learn["Microsoft Learn pages<br/>Defender XDR only tables"] -- "copied by hand" --> extra["schemas/<br/>defender-xdr-extra.json"]
+  kql["Queries and detections<br/>.kql files"] --> validate
+  schema --> validate["validate-kql.js<br/>Kusto.Language parser<br/>and semantic analysis"]
+  extra --> validate
+  selftest["test-validator.js<br/>known-bad queries<br/>must fail"] --> validate
+  validate -- "all pass" --> arm["build-arm-template.js"]
+  arm --> template["deploy/<br/>artex-sentinel-content.json"]
+  validate -- "any error" --> stop["Build fails"]
+  template -. "not covered here" .-> tenant["Run in your workspace<br/>results, thresholds, noise"]

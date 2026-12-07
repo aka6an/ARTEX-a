@@ -1,0 +1,19 @@
+// ARTEX hunt 1E-xdr: Are the ConnectWise applications named in the campaign present in this tenant?
+// Platform : Microsoft Defender XDR advanced hunting (needs Defender for Cloud Apps app governance)
+// Tables   : OAuthAppInfo
+// ATT&CK   : T1199 (Trusted Relationship)
+// Basis    : Reported. Microsoft's 21 October 2026 Storm-0940 advisory tells customers to inventory these
+//            application IDs, and its own hunt uses this table.
+// Notes    : Presence means exposure, not compromise. Follow a hit with hunt 1D.
+//            The name match also finds ConnectWise applications that are not in Microsoft's list.
+// Docs     : docs/step-1-indicator-sweep.md
+let appIds = dynamic(["506e08f9-6e9a-4da4-942b-a099a03644ae",
+                      "24205314-2b89-4e07-a2a4-579e898a5640",
+                      "0de14c77-b9b0-4137-9360-34878a929827"]);
+OAuthAppInfo
+| where OAuthAppId in (appIds) or AppName has "ConnectWise"
+| summarize Permissions = take_any(Permissions), LastUsedTime = max(LastUsedTime),
+            LastModifiedTime = max(LastModifiedTime)
+          by AppName, OAuthAppId, ServicePrincipalId, AppStatus, PrivilegeLevel, IsAdminConsented
+| extend InMicrosoftList = OAuthAppId in (appIds)
+| order by InMicrosoftList desc, AppName asc

@@ -1,0 +1,21 @@
+flowchart TD
+  s0["Step 0<br/>Log coverage check"] --> gap{"Tables missing<br/>or stale?"}
+  gap -- yes --> fix["Enable the connector<br/>Record the blind spot"]
+  gap -- no --> s1
+  fix --> s1["Step 1<br/>Indicators and campaign<br/>1A, 1C to 1F"]
+  s1 --> s2["Step 2<br/>Password spray<br/>2A to 2D"]
+  s2 --> s3["Step 3<br/>Web reconnaissance<br/>3A, 3B, 3D"]
+  s3 --> s4["Step 4<br/>Workload identity<br/>4A to 4D"]
+  s4 --> s5["Step 5<br/>Cloud, secrets and data<br/>5A to 5D"]
+  s5 --> s6["Step 6<br/>Servers<br/>6A to 6F"]
+  s6 --> s7["Step 7<br/>Alert sweep and clusters<br/>7A, 7B, 7C"]
+  s7 --> s8{"Step 8<br/>Score each entity"}
+  s8 -- "8 or more, or two<br/>evidence types in 3 hours" --> contain["Contain now"]
+  s8 -- "5 to 7" --> incident["Open an incident"]
+  s8 -- "under 5" --> lead["Keep as a lead<br/>and tune"]
+  pivot["Pivot queries<br/>1B for IPs<br/>3C for web clients"]
+  s1 -. "suspect IPs" .-> pivot
+  s2 -. "suspect IPs" .-> pivot
+  s3 -. "suspect IPs" .-> pivot
+  s4 -. "suspect IPs" .-> pivot
+  pivot -. "identities and servers" .-> s5

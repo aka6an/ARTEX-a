@@ -1,0 +1,29 @@
+// ARTEX hunt 6D: Servers calling webhook and geolocation callback services
+// Platform : Microsoft Defender XDR advanced hunting (in Sentinel: replace Timestamp with TimeGenerated)
+// Tables   : DeviceNetworkEvents, DeviceProcessEvents
+// ATT&CK   : T1567.004 (Exfiltration Over Web Service: Exfiltration Over Webhook), T1105 (Ingress Tool Transfer)
+// Basis    : Reported. Microsoft describes curl with rotating webhook.site URLs delivering scripts and returning
+//            command output. ThreatDefence adds api.db-ip.com geolocation lookups.
+// Notes    : webhook.site is a legitimate developer service. The signal is a production server calling it,
+//            especially with many distinct URLs. Treat a hit as context for another finding.
+// Docs     : docs/step-6-server-post-exploitation.md
+let lookback = 30d;
+let callbackHosts = dynamic(["webhook.site", "api.db-ip.com"]);
+union
+    (DeviceNetworkEvents
+     | where Timestamp > ago(lookback)
+     | where RemoteUrl has_any (callbackHosts)
+     | project Timestamp, DeviceId, DeviceName, Evidence = "Network connection",
+               Indicator = RemoteUrl, Process = InitiatingProcessFileName,
+               CommandLine = InitiatingProcessCommandLine),
+    (DeviceProcessEvents
+     | where Timestamp > ago(lookback)
+     | where ProcessCommandLine has_any (callbackHosts)
+     | project Timestamp, DeviceId, DeviceName, Evidence = "Command line",
+               Indicator = extract(@"(https?://\S+)", 1, ProcessCommandLine),
+               Process = FileName, CommandLine = ProcessCommandLine)
+| summarize Events = count(), DistinctUrls = dcount(Indicator),
+            FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            Processes = make_set(Process, 10), SampleCommands = make_set(CommandLine, 10)
+          by DeviceId, DeviceName, Evidence
+| order by DistinctUrls desc

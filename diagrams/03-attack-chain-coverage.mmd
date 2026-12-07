@@ -1,0 +1,18 @@
+flowchart TB
+  subgraph early["From the outside in"]
+    direction LR
+    r["1 Reconnaissance<br/>Maps paths, harvests<br/>source maps and API docs<br/>Hunts 1A, 3A, 3B, 3D"]
+    c["2 Credential attack<br/>Sprays passwords,<br/>guesses app secrets<br/>Hunts 2A, 2C, 4A"]
+    i["3 Initial access<br/>Signs in, or exploits<br/>the web application<br/>Hunts 2B, 2D, 3C"]
+    p["4 Privilege<br/>Adds an app credential,<br/>grants itself a role<br/>Hunts 4B, 4D"]
+    r --> c --> i --> p
+  end
+  subgraph late["Once inside"]
+    direction LR
+    d["5 Discovery<br/>Enumerates Graph,<br/>probes Azure permissions<br/>Hunts 4C, 5B"]
+    s["6 Secrets and data<br/>Reads vaults, secret files,<br/>blobs and documents<br/>Hunts 5A, 5C, 5D, 6C"]
+    h["7 Server foothold<br/>Web process starts shells,<br/>web shells appear<br/>Hunts 6A, 6B, 6E, 6F"]
+    x["8 Callback and spread<br/>Returns output by webhook,<br/>moves into Active Directory<br/>Hunts 6D, 7A, 7B, 7C"]
+    d --> s --> h --> x
+  end
+  p --> d

@@ -1,0 +1,28 @@
+// ARTEX hunt 4A-xdr: One IP trying several service principals in an hour (Defender XDR)
+// Platform : Microsoft Defender XDR advanced hunting
+// Tables   : EntraIdSpnSignInEvents (requires Microsoft Entra ID P2; replaced AADSpnSignInEventsBeta)
+// ATT&CK   : T1110 (Brute Force), T1078.004 (Valid Accounts: Cloud Accounts)
+// Basis    : Reported. Same logic as Microsoft's ARTEX hunt on this table: 3+ service principals from one IP in
+//            an hour with failures, prioritised when a sign-in also succeeded.
+// Notes    : ErrorCode is an integer here (0 = success). 7000215 = invalid client secret, 7000222 = expired.
+//            Managed identities are excluded: they have no secret to guess.
+// Docs     : docs/step-4-workload-identity.md
+let lookback = 30d;
+let minServicePrincipals = 3;
+EntraIdSpnSignInEvents
+| where Timestamp > ago(lookback)
+| where IsManagedIdentity == false
+| summarize ServicePrincipals = dcount(ServicePrincipalId),
+            Names = make_set(ServicePrincipalName, 20),
+            Failures = countif(ErrorCode != 0),
+            Successes = countif(ErrorCode == 0),
+            SecretErrors = countif(ErrorCode in (7000215, 7000222)),
+            SucceededAs = make_set_if(ServicePrincipalName, ErrorCode == 0, 20),
+            Resources = make_set(ResourceDisplayName, 10),
+            UserAgents = make_set(UserAgent, 5)
+          by IPAddress, Hour = bin(Timestamp, 1h)
+| where ServicePrincipals >= minServicePrincipals and Failures > 0
+| extend Priority = iff(Successes > 0,
+                        "HIGH - a credential worked after failures",
+                        "Medium - attempts only")
+| order by Priority asc, Failures desc

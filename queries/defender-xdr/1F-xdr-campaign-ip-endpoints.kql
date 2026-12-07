@@ -1,0 +1,20 @@
+// ARTEX hunt 1F-xdr: Devices that exchanged traffic with the Storm-0940 campaign addresses
+// Platform : Microsoft Defender XDR advanced hunting (in Sentinel: replace Timestamp with TimeGenerated)
+// Tables   : DeviceNetworkEvents
+// ATT&CK   : T1071.001 (Application Layer Protocol: Web Protocols)
+// Basis    : Reported. The three 144.172.64.x addresses are from Microsoft's 21 October 2026 Storm-0940 advisory.
+// Notes    : Defender XDR keeps 30 days. By December the October activity is outside that window, so run the
+//            Sentinel copy if DeviceNetworkEvents is streamed to your workspace.
+//            The VPN exit addresses are left out: Microsoft ties them to Graph access on two days only.
+// Docs     : docs/step-1-indicator-sweep.md
+let lookback = 30d;
+let coreIPs = dynamic(["144.172.64.128", "144.172.64.99", "144.172.64.60"]);
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where RemoteIP in (coreIPs)
+| summarize Connections = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            Actions = make_set(ActionType, 10), RemotePorts = make_set(RemotePort, 20),
+            Processes = make_set(InitiatingProcessFileName, 10),
+            SampleCommands = make_set(InitiatingProcessCommandLine, 5)
+          by DeviceId, DeviceName, RemoteIP
+| order by FirstSeen asc

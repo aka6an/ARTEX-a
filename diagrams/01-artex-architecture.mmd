@@ -1,0 +1,21 @@
+flowchart LR
+  op["Operator<br/>defines the target scope"]
+  subgraph artex["ARTEX server, run by the attacker"]
+    direction TB
+    console["Web console<br/>default port 8787"]
+    goals["Goals agent<br/>breaks the objective down"]
+    planner["Planner agent<br/>orders the tasks"]
+    workers["Worker agents<br/>run commands and retry"]
+    reporter["Reporter agent<br/>writes up findings"]
+    db[("PostgreSQL<br/>shared findings")]
+    console --> goals --> planner --> workers --> reporter
+    workers <--> db
+  end
+  llm["LLM pool<br/>any model provider,<br/>automatic failover"]
+  tools["Standard offensive tools<br/>nmap, sqlmap, hydra,<br/>nuclei, ffuf, curl"]
+  target["Your environment<br/>identity, web apps,<br/>cloud, servers"]
+  op --> console
+  artex -. "prompts and tool calls" .-> llm
+  workers --> tools
+  tools --> target
+  target -- "results steer the next action" --> workers

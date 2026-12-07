@@ -1,0 +1,27 @@
+sequenceDiagram
+  autonumber
+  participant A as ARTEX agents
+  participant W as Web application
+  participant E as Entra ID
+  participant G as Microsoft Graph
+  participant K as Key Vault and ARM
+  participant S as Server
+  A->>W: Map paths, harvest source maps and API docs
+  Note over W: 3A markers<br/>3B path bursts<br/>D2
+  A->>E: Password spray at a steady rhythm
+  Note over E: 2A rhythm<br/>2C spikes
+  E-->>A: One password works
+  Note over E: 2B success from<br/>a sprayer IP<br/>D1
+  A->>E: Try secrets across service principals
+  Note over E: 4A sweep<br/>D3
+  A->>E: Add app credential, then grant a role
+  Note over E: 4B credential<br/>plus role<br/>D4
+  A->>G: Enumerate users, groups and roles
+  Note over G: 4C denial bursts
+  A->>K: Validate deployments, read secrets in bulk
+  Note over K: 5B probing<br/>5A bulk reads
+  A->>W: Exploit an injection or upload flaw
+  W->>S: Web process starts a shell
+  Note over S: 6A shell bursts<br/>6B web shells<br/>D5, D6
+  S-->>A: Command output returned through a webhook
+  Note over S: 6C secret files<br/>6D callbacks<br/>6E artifacts

@@ -1,0 +1,20 @@
+{
+  "name": "artex-kql-hunting",
+  "version": "1.1.0",
+  "private": true,
+  "description": "KQL hunts and detections for ARTEX agentic attack framework activity in Microsoft Sentinel and Defender XDR",
+  "scripts": {
+    "validate": "node tools/validate-kql.js",
+    "test": "node tools/test-validator.js && node tools/validate-kql.js && node tools/build-arm-template.js --check && node tools/check-docs.js",
+    "build:arm": "node tools/build-arm-template.js",
+    "build:schema": "node tools/build-schema.js",
+    "check:docs": "node tools/check-docs.js",
+    "render:diagrams": "bash tools/render-diagrams.sh"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@kusto/language-service-next": "12.4.1"
+  }
+}
