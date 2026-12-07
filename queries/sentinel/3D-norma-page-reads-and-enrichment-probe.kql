@@ -1,0 +1,56 @@
+// ARTEX hunt 3D: Page reads that load no static assets, with an enrichment probe from the same address
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : W3CIISLog, AppServiceHTTPLogs, AGWAccessLogs
+// ATT&CK   : T1594 (Search Victim-Owned Websites), T1595.002 (Active Scanning: Vulnerability Scanning)
+// Basis    : Reported. Microsoft names both user agents: "norma/" on the agent's web-fetch tool and
+//            "artex-enrich/" on a short GET to each newly found asset that reads only the page title.
+//            ThreatDefence's reading of the ARTEX source code adds the behaviour: the web-fetch tool sends plain
+//            GETs and refuses script, style, image, font and media URLs, and the enrichment probe uses Go's
+//            default "Go-http-client/1.1" unless the operator sets a user agent. Both leave from the ARTEX host.
+// Judgment : The 30-minute pairing window follows ThreatDefence's hunt.
+// Notes    : A browser loads a page's assets. This client never does, which is harder to change than a user
+//            agent string. Other tools built on the same library send "norma/" too, so a row without the
+//            enrichment probe is a lead, not a finding.
+// Variant  : Application Gateway logs in AzureDiagnostics -> see snippets/appgw-azurediagnostics-leg.kql
+// Docs     : docs/step-3-web-recon.md
+let lookback = datetime(2026-08-01);
+let pairWindowMinutes = 30;
+let staticAsset = @"(?i)\.(js|mjs|css|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|eot|wasm|mp4|webm|mp3)$";
+let web = union isfuzzy=true
+    (W3CIISLog
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = cIP, UA = csUserAgent, Method = csMethod,
+               Path = csUriStem, Site = sSiteName),
+    (AppServiceHTTPLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = CIp, UA = UserAgent, Method = CsMethod,
+               Path = CsUriStem, Site = CsHost),
+    (AGWAccessLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = ClientIp, UA = UserAgent, Method = HttpMethod,
+               Path = RequestUri, Site = Host);
+let pageReads = web
+    | where UA startswith "norma/"
+    | summarize PageReads = count(), DistinctPaths = dcount(Path),
+                StaticAssetRequests = countif(Path matches regex staticAsset),
+                NonGetRequests = countif(Method !~ "GET"),
+                SamplePaths = make_set(Path, 15),
+                FirstRead = min(TimeGenerated), LastRead = max(TimeGenerated)
+              by ClientIP, Site
+    | where StaticAssetRequests == 0 and NonGetRequests == 0;
+let probes = web
+    | where UA startswith "Go-http-client/" or UA startswith "artex-enrich/"
+    | where Method =~ "GET"
+    | summarize EnrichProbes = count(), FirstProbe = min(TimeGenerated),
+                ProbeUserAgents = make_set(UA, 3)
+              by ClientIP, Site;
+pageReads
+| join kind=leftouter probes on ClientIP, Site
+| extend ProbeNearRead = isnotnull(FirstProbe)
+                         and abs(datetime_diff("minute", FirstProbe, FirstRead)) <= pairWindowMinutes
+| extend Strength = iff(ProbeNearRead,
+                        "High - page reads plus an enrichment probe from the same address",
+                        "Lead - page reads only")
+| project Strength, ClientIP, Site, PageReads, DistinctPaths, SamplePaths, FirstRead, LastRead,
+          EnrichProbes, ProbeUserAgents, FirstProbe
+| order by Strength asc, PageReads desc

@@ -1,0 +1,28 @@
+// ARTEX hunt 6F: Bracketed-paste bytes in command lines
+// Platform : Microsoft Defender XDR advanced hunting (in Sentinel: replace Timestamp with TimeGenerated)
+// Tables   : DeviceProcessEvents
+// ATT&CK   : T1059.004 (Command and Scripting Interpreter: Unix Shell)
+// Basis    : Reported, from ThreatDefence's reading of the ARTEX source code. When an agent sends several lines
+//            to an interactive session at once, its library wraps them in the terminal bracketed-paste codes
+//            ESC[200~ and ESC[201~. A real terminal hides those codes. A raw reverse shell does not, so the
+//            shell receives "[200~" before the first command and "[201~" after the last.
+// Notes    : Low confidence alone, by ThreatDefence's own assessment. It is strongest when the parent is a web
+//            or application server process, which the FromWebProcess column marks.
+//            `contains` is used on purpose: the codes are punctuation, which term operators such as `has` do
+//            not match reliably.
+// Docs     : docs/step-6-server-post-exploitation.md
+let lookback = 30d;
+let webProcs = dynamic(["w3wp.exe", "httpd", "httpd.exe", "apache2", "nginx", "nginx.exe", "lighttpd",
+                        "java", "java.exe", "node", "node.exe", "tomcat9.exe", "php-cgi.exe"]);
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where ProcessCommandLine contains "[200~" or ProcessCommandLine contains "[201~"
+| extend FromWebProcess = InitiatingProcessFileName in~ (webProcs)
+                          or InitiatingProcessFileName startswith "php"
+| summarize Events = count(), WebParentEvents = countif(FromWebProcess),
+            FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            Parents = make_set(InitiatingProcessFileName, 10),
+            Commands = make_set(ProcessCommandLine, 20)
+          by DeviceId, DeviceName, AccountName
+| extend FromWebProcess = WebParentEvents > 0
+| order by FromWebProcess desc, Events desc

@@ -1,0 +1,73 @@
+{
+  "_comment": "One entry per detection. Sentinel entries become scheduled analytics rules in deploy/artex-sentinel-content.json (created disabled). Defender XDR entries are created by hand in the Defender portal; see docs/promoting-to-detections.md.",
+  "items": [
+    {
+      "id": "D1", "platform": "sentinel",
+      "file": "detections/sentinel/D1-spray-then-success.kql",
+      "name": "ARTEX D1 - Successful sign-in from an IP that sprayed the tenant",
+      "description": "An account signed in successfully from a source IP that produced 200+ failed sign-ins against 20+ users in the last day. Treat the account as compromised: revoke sessions, reset the password and review what the session did. Derived from hunts 2A and 2B.",
+      "severity": "High",
+      "queryFrequency": "PT15M", "queryPeriod": "P1D",
+      "tactics": ["CredentialAccess", "InitialAccess"], "techniques": ["T1110", "T1078"],
+      "entityMappings": [
+        { "entityType": "Account", "fieldMappings": [{ "identifier": "FullName", "columnName": "UserPrincipalName" }] },
+        { "entityType": "IP", "fieldMappings": [{ "identifier": "Address", "columnName": "IPAddress" }] }
+      ]
+    },
+    {
+      "id": "D2", "platform": "sentinel",
+      "file": "detections/sentinel/D2-artex-web-markers.kql",
+      "name": "ARTEX D2 - ARTEX request marker against a web application",
+      "description": "A client sent a high-confidence ARTEX request artifact to one of your web applications: a default ARTEX user agent, the canary 404 path, the malformed OAuth callback probe or an unsigned JWT. Check the authorised testing schedule, then review what the client did next with hunt 3C. Derived from hunt 3A.",
+      "severity": "Medium",
+      "queryFrequency": "PT15M", "queryPeriod": "PT1H",
+      "tactics": ["Reconnaissance", "InitialAccess"], "techniques": ["T1595", "T1190"],
+      "entityMappings": [
+        { "entityType": "IP", "fieldMappings": [{ "identifier": "Address", "columnName": "ClientIP" }] }
+      ]
+    },
+    {
+      "id": "D3", "platform": "sentinel",
+      "file": "detections/sentinel/D3-service-principal-secret-worked.kql",
+      "name": "ARTEX D3 - Service principal sign-in succeeded after failures across several apps",
+      "description": "One IP attempted three or more service principals, failed at least once and then succeeded. A client secret was probably guessed or stolen. Rotate the credentials of every service principal in SucceededAs and review its sign-ins. Derived from hunt 4A.",
+      "severity": "High",
+      "queryFrequency": "PT1H", "queryPeriod": "PT2H",
+      "tactics": ["CredentialAccess", "InitialAccess"], "techniques": ["T1110", "T1078"],
+      "entityMappings": [
+        { "entityType": "IP", "fieldMappings": [{ "identifier": "Address", "columnName": "IPAddress" }] }
+      ]
+    },
+    {
+      "id": "D4", "platform": "sentinel",
+      "file": "detections/sentinel/D4-app-credential-and-privileged-role.kql",
+      "name": "ARTEX D4 - App credential added and privileged or self-assigned role granted",
+      "description": "The same actor added an application credential and, within 60 minutes, granted Global Administrator or changed the application's own access. Add your provisioning automation to allowedActors in the query before enabling. Derived from hunt 4B.",
+      "severity": "High",
+      "queryFrequency": "PT5M", "queryPeriod": "PT2H",
+      "tactics": ["Persistence", "PrivilegeEscalation"], "techniques": ["T1098"],
+      "entityMappings": [
+        { "entityType": "Account", "fieldMappings": [{ "identifier": "FullName", "columnName": "Actor" }] },
+        { "entityType": "IP", "fieldMappings": [{ "identifier": "Address", "columnName": "ActorIP" }] }
+      ]
+    },
+    {
+      "id": "D5", "platform": "defender-xdr",
+      "file": "detections/defender-xdr/D5-web-process-shell-burst.kql",
+      "name": "ARTEX D5 - Web server process spawning shells in a burst",
+      "description": "A web or application server process started 10 or more distinct shell or download commands within five minutes. Derived from hunt 6A.",
+      "severity": "High",
+      "frequency": "Every hour",
+      "impactedEntity": "DeviceId"
+    },
+    {
+      "id": "D6", "platform": "defender-xdr",
+      "file": "detections/defender-xdr/D6-script-written-to-web-folder.kql",
+      "name": "ARTEX D6 - Script file written into a web folder",
+      "description": "A database process wrote a script file, a web process wrote three or more in ten minutes, or a script with a short numbered name appeared. Derived from hunt 6B.",
+      "severity": "High",
+      "frequency": "Every hour",
+      "impactedEntity": "DeviceId"
+    }
+  ]
+}

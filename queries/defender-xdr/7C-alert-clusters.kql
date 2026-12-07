@@ -1,0 +1,31 @@
+// ARTEX hunt 7C: One device or account with several different mapped alerts inside three hours
+// Platform : Microsoft Defender XDR advanced hunting
+// Tables   : AlertInfo, AlertEvidence
+// ATT&CK   : Correlation across tactics
+// Basis    : The three-hour window reflects Microsoft's observation that privileged access came less than three
+//            hours after initial targeting. The clustering rule (2+ different alert titles) is Judgment.
+// Notes    : Windows are fixed three-hour bins, so a cluster that straddles a boundary can be split in two.
+// Docs     : docs/step-7-alert-correlation.md
+let lookback = 30d;
+let titles = dynamic(["ArtexAI", "Possible Web Server compromise", "Possible reverse shell",
+                      "Suspicious curl behavior", "Suspicious shell command execution",
+                      "Suspicious port scan", "password spray", "Kerberoasting", "DCSync",
+                      "self-assigned Global Administrator",
+                      "Potentially compromised OAuth application",
+                      "Suspicious Entra Graph API query",
+                      "Verified threat actor IP", "known threat actor IP"]);
+AlertInfo
+| where Timestamp > ago(lookback)
+| where Title has_any (titles)
+| join kind=inner (
+    AlertEvidence
+    | where Timestamp > ago(lookback)
+    | extend Entity = coalesce(DeviceName, AccountUpn)
+    | where isnotempty(Entity)
+    | distinct AlertId, Entity
+  ) on AlertId
+| summarize DistinctAlerts = dcount(Title), Titles = make_set(Title, 15),
+            FirstAlert = min(Timestamp), LastAlert = max(Timestamp)
+          by Entity, Window = bin(Timestamp, 3h)
+| where DistinctAlerts >= 2
+| order by DistinctAlerts desc

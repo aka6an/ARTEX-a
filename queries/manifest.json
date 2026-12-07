@@ -1,0 +1,553 @@
+{
+  "_comment": "One entry per hunting query. tools/validate-kql.js checks this list against the files; tools/build-arm-template.js turns it into Sentinel hunting queries. Tactics use Microsoft Sentinel's names; techniques are ATT&CK parent IDs (sub-techniques are in each file header).",
+  "items": [
+    {
+      "id": "0",
+      "step": 0,
+      "platform": "sentinel",
+      "kind": "coverage",
+      "file": "queries/sentinel/0-log-coverage.kql",
+      "title": "ARTEX 0 - Log coverage check",
+      "description": "Shows which tables the ARTEX hunts depend on are present, stale or missing in this workspace. Run first: an empty hunt proves nothing if the log was never collected.",
+      "tactics": [],
+      "techniques": []
+    },
+    {
+      "id": "1A",
+      "step": 1,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/1A-default-user-agents.kql",
+      "title": "ARTEX 1A - Default user agents across sign-in, Graph and web logs",
+      "description": "Finds ARTEX default user agent strings in Entra sign-ins, service principal sign-ins, Graph activity and web logs. High confidence when it hits; operators can change these strings, so a clean result clears nothing.",
+      "tactics": [
+        "Reconnaissance",
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1595",
+        "T1078"
+      ]
+    },
+    {
+      "id": "1B",
+      "step": 1,
+      "platform": "sentinel",
+      "kind": "pivot",
+      "file": "queries/sentinel/1B-suspect-ip-pivot.kql",
+      "title": "ARTEX 1B - Everything a suspect IP touched",
+      "description": "Pivot query. Paste suspect IPs from the other hunts to see every user, service principal, Graph call and Azure control plane operation from those addresses.",
+      "tactics": [
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1078"
+      ]
+    },
+    {
+      "id": "1C",
+      "step": 1,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/1C-campaign-ip-activity.kql",
+      "title": "ARTEX 1C - Activity from the Storm-0940 campaign addresses",
+      "description": "Finds sign-ins, Graph calls and Azure operations from the addresses in Microsoft's 21 October 2026 Storm-0940 advisory. The VPN exit addresses are matched only inside the 15-16 October window Microsoft gives for them.",
+      "tactics": [
+        "InitialAccess",
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1078",
+        "T1110"
+      ]
+    },
+    {
+      "id": "1D",
+      "step": 1,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/1D-campaign-app-activity.kql",
+      "title": "ARTEX 1D - Sign-ins and Graph calls by the ConnectWise applications in the campaign",
+      "description": "Summarises service principal sign-ins and Graph activity for the three ConnectWise application IDs in Microsoft's Storm-0940 advisory, and ranks days on which a campaign address or user agent used them.",
+      "tactics": [
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1078",
+        "T1199"
+      ]
+    },
+    {
+      "id": "2A",
+      "step": 2,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/2A-password-spray-rhythm.kql",
+      "title": "ARTEX 2A - Password spray at a machine rhythm",
+      "description": "Flags a source IP with 200+ failed sign-ins against 20+ users in a day where the median gap between attempts is 2 seconds or less. The steady gap is the mark of an agent loop.",
+      "tactics": [
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1110"
+      ]
+    },
+    {
+      "id": "2B",
+      "step": 2,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/2B-sprayer-ip-successes.kql",
+      "title": "ARTEX 2B - Accounts that authenticated from a sprayer IP",
+      "description": "Lists accounts that signed in successfully, or presented a valid password and were stopped by MFA or Conditional Access, from an IP that sprayed the tenant.",
+      "tactics": [
+        "CredentialAccess",
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1110",
+        "T1078"
+      ]
+    },
+    {
+      "id": "2C",
+      "step": 2,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/2C-distributed-spray-spikes.kql",
+      "title": "ARTEX 2C - Tenant-wide failure spikes (distributed spray)",
+      "description": "Flags minutes in which 50+ distinct users fail sign-in, whatever the source address. Catches a spray spread across many IPs.",
+      "tactics": [
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1110"
+      ]
+    },
+    {
+      "id": "2D",
+      "step": 2,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/2D-headless-browser-sign-ins.kql",
+      "title": "ARTEX 2D - Headless browser sign-ins and MFA completed after a pause",
+      "description": "Finds sign-ins from a HeadlessChrome client, and ranks first those where an MFA interrupt was followed 1 to 15 minutes later by a success from the same user and address.",
+      "tactics": [
+        "InitialAccess",
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1078",
+        "T1111"
+      ]
+    },
+    {
+      "id": "3A",
+      "step": 3,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/3A-web-request-markers.kql",
+      "title": "ARTEX 3A - Request markers in web logs",
+      "description": "Finds ARTEX request artifacts in IIS, App Service and Application Gateway logs: default user agents, the canary 404 path, the unsigned JWT prefix, the malformed OAuth callback probe, and source map or config harvesting.",
+      "tactics": [
+        "Reconnaissance",
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1595",
+        "T1190"
+      ]
+    },
+    {
+      "id": "3B",
+      "step": 3,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/3B-path-mapping-bursts.kql",
+      "title": "ARTEX 3B - Path-mapping bursts per client",
+      "description": "Flags a client that requests 100+ distinct paths with 50+ client errors against one site in a minute.",
+      "tactics": [
+        "Reconnaissance"
+      ],
+      "techniques": [
+        "T1595"
+      ]
+    },
+    {
+      "id": "3C",
+      "step": 3,
+      "platform": "sentinel",
+      "kind": "pivot",
+      "file": "queries/sentinel/3C-suspect-client-timeline.kql",
+      "title": "ARTEX 3C - Hourly timeline for a suspect web client",
+      "description": "Pivot query. Paste a client IP to see, hour by hour, when errors stop and successful write requests begin.",
+      "tactics": [
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1190"
+      ]
+    },
+    {
+      "id": "3D",
+      "step": 3,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/3D-norma-page-reads-and-enrichment-probe.kql",
+      "title": "ARTEX 3D - Page reads with no static assets, plus an enrichment probe",
+      "description": "Finds a client that reads pages with the norma user agent and never requests a script, style sheet or image, and ranks first those followed within 30 minutes by an enrichment GET from the same address.",
+      "tactics": [
+        "Reconnaissance"
+      ],
+      "techniques": [
+        "T1594",
+        "T1595"
+      ]
+    },
+    {
+      "id": "4A",
+      "step": 4,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/4A-service-principal-sweep.kql",
+      "title": "ARTEX 4A - One IP trying several service principals",
+      "description": "Flags an IP that attempts 3+ service principals in an hour with failures. HIGH when a sign-in also succeeded: a secret was guessed or stolen.",
+      "tactics": [
+        "CredentialAccess",
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1110",
+        "T1078"
+      ]
+    },
+    {
+      "id": "4B",
+      "step": 4,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/4B-credential-plus-role-change.kql",
+      "title": "ARTEX 4B - App credential added and role granted by the same actor",
+      "description": "Joins application credential additions to role or permission grants by the same actor within 60 minutes, and ranks self-assignment and Global Administrator grants first.",
+      "tactics": [
+        "Persistence",
+        "PrivilegeEscalation"
+      ],
+      "techniques": [
+        "T1098"
+      ]
+    },
+    {
+      "id": "4C",
+      "step": 4,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/4C-graph-denial-bursts.kql",
+      "title": "ARTEX 4C - Microsoft Graph enumeration bursts with denials",
+      "description": "Flags an identity that draws 20+ Graph denials across 5+ resource types in an hour: directory enumeration by a low-privilege identity.",
+      "tactics": [
+        "Discovery"
+      ],
+      "techniques": [
+        "T1087",
+        "T1069"
+      ]
+    },
+    {
+      "id": "4D",
+      "step": 4,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/4D-consent-and-permission-grants.kql",
+      "title": "ARTEX 4D - OAuth consent and permission grants",
+      "description": "Lists every consent, delegated permission grant and app role assignment, with grants made by an application and grants of high-privilege permissions sorted first.",
+      "tactics": [
+        "Persistence",
+        "PrivilegeEscalation"
+      ],
+      "techniques": [
+        "T1098",
+        "T1528"
+      ]
+    },
+    {
+      "id": "5A",
+      "step": 5,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/5A-key-vault-bulk-reads-azurediagnostics.kql",
+      "title": "ARTEX 5A - Bulk Key Vault secret reads (AzureDiagnostics)",
+      "description": "Flags a caller that reads 20+ secrets across 3+ vaults in 15 minutes. Use when Key Vault logs land in AzureDiagnostics.",
+      "tactics": [
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1555"
+      ]
+    },
+    {
+      "id": "5A-alt",
+      "step": 5,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/5A-alt-key-vault-bulk-reads-azkvauditlogs.kql",
+      "title": "ARTEX 5A-alt - Bulk Key Vault secret reads (AZKVAuditLogs)",
+      "description": "Same logic as 5A for workspaces where Key Vault uses the resource-specific AZKVAuditLogs table.",
+      "tactics": [
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1555"
+      ]
+    },
+    {
+      "id": "5B",
+      "step": 5,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/5B-arm-capability-probing.kql",
+      "title": "ARTEX 5B - Azure Resource Manager capability probing",
+      "description": "Flags a caller that validates 5+ deployments, or fails 8+ distinct operations, in one minute.",
+      "tactics": [
+        "Discovery"
+      ],
+      "techniques": [
+        "T1580",
+        "T1526"
+      ]
+    },
+    {
+      "id": "5C",
+      "step": 5,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/5C-blob-bulk-downloads.kql",
+      "title": "ARTEX 5C - Bulk blob downloads from Azure Storage",
+      "description": "Flags a caller that downloads 500 or more distinct blobs, or 500 MB or more, from a storage account in 15 minutes.",
+      "tactics": [
+        "Collection"
+      ],
+      "techniques": [
+        "T1530"
+      ]
+    },
+    {
+      "id": "5D",
+      "step": 5,
+      "platform": "sentinel",
+      "kind": "hunt",
+      "file": "queries/sentinel/5D-m365-bulk-downloads.kql",
+      "title": "ARTEX 5D - Bulk file downloads from SharePoint and OneDrive",
+      "description": "Flags a user and address with 200 or more downloads, or 100 or more distinct files, in 15 minutes.",
+      "tactics": [
+        "Collection"
+      ],
+      "techniques": [
+        "T1530",
+        "T1213"
+      ]
+    },
+    {
+      "id": "1E-xdr",
+      "step": 1,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": false,
+      "file": "queries/defender-xdr/1E-xdr-connectwise-app-inventory.kql",
+      "title": "ARTEX 1E-xdr - ConnectWise applications present in the tenant",
+      "description": "Lists the ConnectWise applications from Microsoft's Storm-0940 advisory, and any other application named ConnectWise, with status, privilege level and admin consent.",
+      "tactics": [
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1199"
+      ]
+    },
+    {
+      "id": "1F-xdr",
+      "step": 1,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/1F-xdr-campaign-ip-endpoints.kql",
+      "title": "ARTEX 1F - Devices that exchanged traffic with the Storm-0940 campaign addresses",
+      "description": "Finds devices with network events to the three 144.172.64.x addresses in Microsoft's Storm-0940 advisory.",
+      "tactics": [
+        "CommandAndControl"
+      ],
+      "techniques": [
+        "T1071"
+      ]
+    },
+    {
+      "id": "4A-xdr",
+      "step": 4,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": false,
+      "file": "queries/defender-xdr/4A-xdr-service-principal-sweep.kql",
+      "title": "ARTEX 4A-xdr - One IP trying several service principals (Defender XDR)",
+      "description": "Defender XDR version of 4A on the EntraIdSpnSignInEvents table, which requires Microsoft Entra ID P2.",
+      "tactics": [
+        "CredentialAccess",
+        "InitialAccess"
+      ],
+      "techniques": [
+        "T1110",
+        "T1078"
+      ]
+    },
+    {
+      "id": "6A",
+      "step": 6,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/6A-web-process-shell-bursts.kql",
+      "title": "ARTEX 6A - Web server process spawning shells in bursts",
+      "description": "Flags a web or application server process that starts 10+ distinct shell or download commands in 5 minutes.",
+      "tactics": [
+        "Persistence",
+        "Execution",
+        "CommandAndControl"
+      ],
+      "techniques": [
+        "T1505",
+        "T1059",
+        "T1105"
+      ]
+    },
+    {
+      "id": "6B",
+      "step": 6,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/6B-script-files-in-web-folders.kql",
+      "title": "ARTEX 6B - Script files written into web folders",
+      "description": "Flags script files written by a database process, three or more written in 10 minutes by a web process, or files with short numbered names.",
+      "tactics": [
+        "Persistence"
+      ],
+      "techniques": [
+        "T1505"
+      ]
+    },
+    {
+      "id": "6C",
+      "step": 6,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/6C-secret-file-reads.kql",
+      "title": "ARTEX 6C - Several kinds of secret file read in 10 minutes",
+      "description": "Flags a device and account whose command lines reference 3+ different secret file types within 10 minutes.",
+      "tactics": [
+        "CredentialAccess"
+      ],
+      "techniques": [
+        "T1552"
+      ]
+    },
+    {
+      "id": "6D",
+      "step": 6,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/6D-callback-services.kql",
+      "title": "ARTEX 6D - Servers calling webhook and geolocation services",
+      "description": "Finds devices that connect to, or run commands naming, webhook.site or api.db-ip.com. Context for another finding, not a finding alone.",
+      "tactics": [
+        "Exfiltration",
+        "CommandAndControl"
+      ],
+      "techniques": [
+        "T1567",
+        "T1105"
+      ]
+    },
+    {
+      "id": "6E",
+      "step": 6,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/6E-artex-named-artifacts.kql",
+      "title": "ARTEX 6E - ARTEX-named files, markers and accounts",
+      "description": "Finds ARTEX's own named artifacts: artex-probe files, the artx5v folder, ARTEX_/ARTX_ command markers and ArtexProbe accounts.",
+      "tactics": [
+        "Persistence",
+        "DefenseEvasion"
+      ],
+      "techniques": [
+        "T1136",
+        "T1036"
+      ]
+    },
+    {
+      "id": "6F",
+      "step": 6,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/6F-bracketed-paste-bytes.kql",
+      "title": "ARTEX 6F - Bracketed-paste bytes in command lines",
+      "description": "Finds command lines that contain the terminal bracketed-paste codes [200~ or [201~, which ARTEX's shell tool leaks into a raw reverse shell. Low confidence alone; strongest under a web server parent.",
+      "tactics": [
+        "Execution"
+      ],
+      "techniques": [
+        "T1059"
+      ]
+    },
+    {
+      "id": "7A",
+      "step": 7,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/7A-mapped-alert-sweep.kql",
+      "title": "ARTEX 7A - Defender alerts mapped to ARTEX-style activity",
+      "description": "Pulls the Defender alert families Microsoft maps to ARTEX activity, with their devices, accounts and IPs.",
+      "tactics": [
+        "CredentialAccess",
+        "Persistence"
+      ],
+      "techniques": [
+        "T1558",
+        "T1003",
+        "T1110",
+        "T1505"
+      ]
+    },
+    {
+      "id": "7B",
+      "step": 7,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/7B-artex-antivirus-detection.kql",
+      "title": "ARTEX 7B - ARTEX antivirus behaviour detection",
+      "description": "Finds Defender Antivirus events for the ARTEX-specific detection Behavior:Win64/ArtexAI.",
+      "tactics": [
+        "Execution"
+      ],
+      "techniques": [
+        "T1059"
+      ]
+    },
+    {
+      "id": "7C",
+      "step": 7,
+      "platform": "defender-xdr",
+      "kind": "hunt",
+      "sentinelPortable": true,
+      "file": "queries/defender-xdr/7C-alert-clusters.kql",
+      "title": "ARTEX 7C - Several mapped alerts on one entity in three hours",
+      "description": "Flags a device or account with two or more different mapped alert titles inside a three-hour window.",
+      "tactics": [],
+      "techniques": []
+    }
+  ]
+}

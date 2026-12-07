@@ -1,0 +1,40 @@
+// ARTEX hunt 2B: Accounts that authenticated from an IP that sprayed the tenant
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : SigninLogs, AADNonInteractiveUserSignInLogs
+// ATT&CK   : T1110.003 (Password Spraying), T1078.004 (Valid Accounts: Cloud Accounts)
+// Basis    : Reported pattern (spray followed by a successful sign-in). Outcome grouping is Judgment.
+// Notes    : SUCCESS = the account is compromised until proven otherwise.
+//            "Valid password, stopped by MFA or CA" = the password is known to the actor. Reset it.
+// Result codes (Microsoft Entra AADSTS reference):
+//   50074 strong auth required, MFA challenge not passed | 50076 MFA required by policy
+//   50079 MFA registration required                      | 50072 MFA enrolment required (interactive)
+//   50158 external security challenge not satisfied      | 53003 blocked by Conditional Access
+// Docs     : docs/step-2-password-spray.md
+let lookback = datetime(2026-08-01);
+let minAttempts = 200;
+let minUsers = 20;
+let failCodes = dynamic(["50126", "50053", "50034", "50057"]);
+let validPwdCodes = dynamic(["50074", "50076", "50079", "50072", "50158", "53003"]);
+let signins = union isfuzzy=true
+    (SigninLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, IPAddress, UserPrincipalName = tolower(UserPrincipalName),
+               ResultType, AppDisplayName, UserAgent),
+    (AADNonInteractiveUserSignInLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, IPAddress, UserPrincipalName = tolower(UserPrincipalName),
+               ResultType, AppDisplayName, UserAgent);
+let sprayIPs = signins
+    | where ResultType in (failCodes)
+    | summarize Fails = count(), Users = dcount(UserPrincipalName) by IPAddress
+    | where Fails >= minAttempts and Users >= minUsers
+    | project IPAddress;
+signins
+| where IPAddress in (sprayIPs)
+| where ResultType == "0" or ResultType in (validPwdCodes)
+| extend Outcome = iff(ResultType == "0", "SUCCESS", "Valid password, stopped by MFA or CA")
+| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Events = count(),
+            Apps = make_set(AppDisplayName, 10), ResultCodes = make_set(ResultType),
+            UserAgents = make_set(UserAgent, 5)
+          by Outcome, UserPrincipalName, IPAddress
+| order by Outcome asc, FirstSeen asc

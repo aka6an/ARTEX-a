@@ -1,0 +1,27 @@
+// ARTEX hunt 0: Log coverage check
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : Usage
+// Purpose  : Show which tables the hunts depend on are present, stale or missing.
+// Basis    : Microsoft warns that an empty hunt is not proof of absence when the log was never collected.
+// Notes    : The Usage table reports volume in MB. It is kept for about 90 days, so FirstSeen cannot be older than that.
+// Docs     : docs/step-0-log-coverage.md
+let needed = datatable(DataType:string)[
+    "SigninLogs", "AADNonInteractiveUserSignInLogs", "AADServicePrincipalSignInLogs",
+    "AuditLogs", "MicrosoftGraphActivityLogs",
+    "W3CIISLog", "AppServiceHTTPLogs", "AGWAccessLogs",
+    "AzureDiagnostics", "AZKVAuditLogs", "AzureActivity", "StorageBlobLogs", "OfficeActivity",
+    "DeviceProcessEvents", "DeviceFileEvents", "DeviceNetworkEvents", "DeviceEvents"
+];
+needed
+| join kind=leftouter (
+    Usage
+    | where TimeGenerated > ago(90d)
+    | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+                GB = round(sum(Quantity) / 1024, 2) by DataType
+  ) on DataType
+| extend Status = case(
+    isnull(LastSeen), "MISSING - blind spot",
+    LastSeen < ago(2d), "STALE - check connector",
+    "OK")
+| project DataType, Status, FirstSeen, LastSeen, GB
+| order by Status asc, DataType asc

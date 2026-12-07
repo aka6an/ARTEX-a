@@ -1,0 +1,24 @@
+// ARTEX hunt 4C: Microsoft Graph enumeration bursts with many denials
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : MicrosoftGraphActivityLogs
+// ATT&CK   : T1087.004 (Account Discovery: Cloud Account), T1069.003 (Permission Groups Discovery: Cloud Groups)
+// Basis    : ThreatDefence's Graph hunt flags 100 requests or 20 denials an hour from scripted clients.
+// Judgment : This version requires denials AND breadth (5+ resource types) and does not filter on user agent,
+//            because the user agent is the first thing an operator changes.
+// Notes    : Graph activity logs are high volume. The window is 30 days by default.
+//            Resource = the first path segment after the API version, for example "users" or "rolemanagement".
+// Docs     : docs/step-4-workload-identity.md
+let lookback = ago(30d);
+let minDenied = 20;
+let minResources = 5;
+MicrosoftGraphActivityLogs
+| where TimeGenerated >= lookback
+| extend Resource = tolower(tostring(split(tostring(parse_url(RequestUri).Path), "/")[2]))
+| summarize Requests = count(),
+            Denied = countif(ResponseStatusCode in (401, 403)),
+            DistinctResources = dcount(Resource),
+            Resources = make_set(Resource, 30),
+            UserAgents = make_set(UserAgent, 5)
+          by AppId, ServicePrincipalId, UserId, IPAddress, Hour = bin(TimeGenerated, 1h)
+| where Denied >= minDenied and DistinctResources >= minResources
+| order by Denied desc

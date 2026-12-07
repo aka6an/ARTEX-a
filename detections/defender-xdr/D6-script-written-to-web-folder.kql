@@ -1,0 +1,26 @@
+// ARTEX detection D6: Script file written into a web folder by a database process, or in a burst
+// Platform  : Microsoft Defender XDR custom detection rule
+// Derived   : hunt 6B
+// Frequency : Every hour (Defender applies a fixed 4-hour lookback at that frequency)
+// Required  : Defender for Endpoint tables must return DeviceId and ReportId; Timestamp sets the alert time.
+// Notes     : No Timestamp filter, as Microsoft advises for custom detections.
+//             For Continuous (NRT) frequency, remove these comment lines first; NRT rejects comments.
+let webProcs = dynamic(["w3wp.exe", "httpd", "httpd.exe", "apache2", "nginx", "nginx.exe", "lighttpd",
+                        "java", "java.exe", "node", "node.exe", "tomcat9.exe", "php-cgi.exe"]);
+let dbProcs = dynamic(["mysqld", "mysqld.exe", "mariadbd", "mariadbd.exe",
+                       "postgres", "postgres.exe", "sqlservr", "sqlservr.exe"]);
+DeviceFileEvents
+| where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+| where FileName matches regex @"(?i)\.(php\d?|phtml|jsp|jspx|asp|aspx|ashx|asmx|cfm)$"
+| where InitiatingProcessFileName in~ (webProcs)
+     or InitiatingProcessFileName in~ (dbProcs)
+     or InitiatingProcessFileName startswith "php"
+| extend WrittenByDatabase = InitiatingProcessFileName in~ (dbProcs),
+         ShortNumberedName = FileName matches regex @"(?i)^[a-z]{1,3}\d{3,5}[a-z]?\.(jsp|jspx|php|aspx)$"
+| summarize (Timestamp, ReportId) = arg_max(Timestamp, ReportId),
+            Files = dcount(FileName), FileNames = make_set(FileName, 25),
+            Folders = make_set(FolderPath, 10),
+            DatabaseWrites = countif(WrittenByDatabase),
+            ShortNumbered = countif(ShortNumberedName)
+          by DeviceId, DeviceName, InitiatingProcessFileName, Window = bin(Timestamp, 10m)
+| where DatabaseWrites > 0 or Files >= 3 or ShortNumbered > 0

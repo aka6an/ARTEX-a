@@ -1,0 +1,31 @@
+// ARTEX hunt 7A: Defender alerts that Microsoft maps to ARTEX-style activity, with their entities
+// Platform : Microsoft Defender XDR advanced hunting
+// Tables   : AlertInfo, AlertEvidence
+// ATT&CK   : T1558.003 (Kerberoasting), T1003.006 (DCSync), T1110.003 (Password Spraying), T1505.003 (Web Shell)
+// Basis    : Reported. Alert titles are from Microsoft's ARTEX guidance, which maps existing detections across
+//            several Defender products and notes they also fire on unrelated activity.
+// Judgment : The keywords are partial title matches I selected. Add or remove families to suit your licensing.
+// Notes    : This is where the Active Directory stage surfaces: Kerberoasting, DCSync and password spray alerts
+//            come from Defender for Identity sensors on domain controllers.
+// Docs     : docs/step-7-alert-correlation.md
+let lookback = 30d;
+let titles = dynamic(["ArtexAI", "Possible Web Server compromise", "Possible reverse shell",
+                      "Suspicious curl behavior", "Suspicious shell command execution",
+                      "Suspicious port scan", "password spray", "Kerberoasting", "DCSync",
+                      "self-assigned Global Administrator",
+                      "Potentially compromised OAuth application",
+                      "Suspicious Entra Graph API query",
+                      "Verified threat actor IP", "known threat actor IP"]);
+AlertInfo
+| where Timestamp > ago(lookback)
+| where Title has_any (titles)
+| join kind=leftouter (
+    AlertEvidence
+    | where Timestamp > ago(lookback)
+    | summarize Devices = make_set_if(DeviceName, isnotempty(DeviceName), 10),
+                Accounts = make_set_if(AccountUpn, isnotempty(AccountUpn), 10),
+                IPs = make_set_if(RemoteIP, isnotempty(RemoteIP), 10)
+              by AlertId
+  ) on AlertId
+| project Timestamp, Title, Severity, ServiceSource, DetectionSource, Devices, Accounts, IPs, AlertId
+| order by Timestamp asc

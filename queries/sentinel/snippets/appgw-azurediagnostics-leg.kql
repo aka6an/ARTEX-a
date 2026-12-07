@@ -1,0 +1,19 @@
+// Snippet: Application Gateway access logs when they land in AzureDiagnostics
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AzureDiagnostics
+// Usage    : In 3A, 3B and 3C, replace the AGWAccessLogs leg of the `web` union with the body of this query
+//            (drop the `let lookback` line, which those queries already define).
+// Notes    : AzureDiagnostics creates the _s / _d columns only after a resource has sent them, so a column can be
+//            absent in your workspace. column_ifexists() keeps the query compiling either way.
+let lookback = datetime(2026-08-01);
+AzureDiagnostics
+| where TimeGenerated >= lookback
+| where Category == "ApplicationGatewayAccessLog"
+| project TimeGenerated,
+          ClientIP = tostring(column_ifexists("clientIP_s", "")),
+          UA       = tostring(column_ifexists("userAgent_s", "")),
+          Method   = tostring(column_ifexists("httpMethod_s", "")),
+          Path     = tostring(column_ifexists("requestUri_s", "")),
+          Query    = tostring(column_ifexists("requestQuery_s", "")),
+          Status   = toint(column_ifexists("httpStatus_d", real(null))),
+          Site     = tostring(column_ifexists("host_s", ""))

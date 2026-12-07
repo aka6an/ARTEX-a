@@ -1,0 +1,47 @@
+// ARTEX hunt 1C: Activity from the Storm-0940 ConnectWise campaign addresses
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : SigninLogs, AADNonInteractiveUserSignInLogs, AADServicePrincipalSignInLogs,
+//            MicrosoftGraphActivityLogs, AzureActivity
+// ATT&CK   : T1078.004 (Valid Accounts: Cloud Accounts), T1110.003 (Password Spraying)
+// Basis    : Reported. Indicators from Microsoft's 21 October 2026 Storm-0940 advisory.
+//            144.172.64.99 was the password-spray infrastructure on 10 to 14 October. 144.172.64.128 was seen in
+//            sign-ins and Graph activity. 144.172.64.60 is listed without a date. The three 187.15.x.x addresses
+//            are VPN exits that Microsoft says are relevant for 15 and 16 October only, so they are matched
+//            inside that window and nowhere else.
+// Notes    : These are historical pivots, not a permanent block list. Addresses get reassigned.
+//            Microsoft advises reviewing from at least 15 October, and from 1 October where records allow.
+// Docs     : docs/step-1-indicator-sweep.md
+let lookback = datetime(2026-10-01);
+let coreIPs = dynamic(["144.172.64.128", "144.172.64.99", "144.172.64.60"]);
+let vpnIPs = dynamic(["187.15.88.186", "187.15.90.217", "187.15.89.186"]);
+let vpnStart = datetime(2026-10-15);
+let vpnEnd = datetime(2026-10-17);
+union isfuzzy=true
+  (SigninLogs
+   | where TimeGenerated >= lookback
+   | where IPAddress in (coreIPs) or (IPAddress in (vpnIPs) and TimeGenerated >= vpnStart and TimeGenerated < vpnEnd)
+   | project TimeGenerated, Source = "SigninLogs", IP = IPAddress, Who = UserPrincipalName, AppId,
+             What = strcat(AppDisplayName, " result=", ResultType), UA = UserAgent),
+  (AADNonInteractiveUserSignInLogs
+   | where TimeGenerated >= lookback
+   | where IPAddress in (coreIPs) or (IPAddress in (vpnIPs) and TimeGenerated >= vpnStart and TimeGenerated < vpnEnd)
+   | project TimeGenerated, Source = "NonInteractiveSignIn", IP = IPAddress, Who = UserPrincipalName, AppId,
+             What = strcat(AppDisplayName, " result=", ResultType), UA = UserAgent),
+  (AADServicePrincipalSignInLogs
+   | where TimeGenerated >= lookback
+   | where IPAddress in (coreIPs) or (IPAddress in (vpnIPs) and TimeGenerated >= vpnStart and TimeGenerated < vpnEnd)
+   | project TimeGenerated, Source = "ServicePrincipalSignIn", IP = IPAddress, Who = ServicePrincipalName, AppId,
+             What = strcat(ResourceDisplayName, " result=", ResultType), UA = UserAgent),
+  (MicrosoftGraphActivityLogs
+   | where TimeGenerated >= lookback
+   | where IPAddress in (coreIPs) or (IPAddress in (vpnIPs) and TimeGenerated >= vpnStart and TimeGenerated < vpnEnd)
+   | project TimeGenerated, Source = "GraphActivity", IP = IPAddress,
+             Who = coalesce(UserId, ServicePrincipalId), AppId,
+             What = strcat(RequestMethod, " ", RequestUri, " -> ", ResponseStatusCode), UA = UserAgent),
+  (AzureActivity
+   | where TimeGenerated >= lookback
+   | where CallerIpAddress in (coreIPs) or (CallerIpAddress in (vpnIPs) and TimeGenerated >= vpnStart and TimeGenerated < vpnEnd)
+   | project TimeGenerated, Source = "AzureActivity", IP = CallerIpAddress, Who = Caller, AppId = "",
+             What = strcat(OperationNameValue, " ", ActivityStatusValue), UA = "")
+| extend Indicator = iff(IP in (coreIPs), "Campaign address", "VPN exit inside the 15-16 October window")
+| order by TimeGenerated asc

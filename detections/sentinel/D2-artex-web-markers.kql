@@ -1,0 +1,30 @@
+// ARTEX detection D2: High-confidence ARTEX request marker against a web application
+// Platform  : Microsoft Sentinel scheduled analytics rule
+// Derived   : hunt 3A (high-confidence markers only; the two-marker clause is left to hunting)
+// Schedule  : run every 15 minutes over the last 1 hour
+// Logic     : alerts when the latest marker from a client is inside the last 20 minutes.
+// Entities  : IP = ClientIP
+let uaHigh = @"(?i)(artex|scopeweaver|spa-api-recon)";
+let web = union isfuzzy=true
+    (W3CIISLog
+     | project TimeGenerated, ClientIP = cIP, UA = csUserAgent, Path = csUriStem,
+               Query = csUriQuery, Site = sSiteName),
+    (AppServiceHTTPLogs
+     | project TimeGenerated, ClientIP = CIp, UA = UserAgent, Path = CsUriStem,
+               Query = CsUriQuery, Site = CsHost),
+    (AGWAccessLogs
+     | project TimeGenerated, ClientIP = ClientIp, UA = UserAgent, Path = RequestUri,
+               Query = RequestQuery, Site = Host);
+web
+| extend Marker = case(
+    UA matches regex uaHigh, "ARTEX user agent",
+    Path contains "zzz-nonexistent", "Canary 404 path",
+    Query contains "notvalidb64", "Malformed OAuth callback probe",
+    Query contains "eyJhbGciOiJub25lIn0" or Path contains "eyJhbGciOiJub25lIn0", "Unsigned JWT (alg none)",
+    "")
+| where isnotempty(Marker)
+| summarize Hits = count(), Markers = make_set(Marker),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+            UserAgents = make_set(UA, 5), SamplePaths = make_set(Path, 10)
+          by ClientIP, Site
+| where LastSeen > ago(20m)

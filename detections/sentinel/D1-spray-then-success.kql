@@ -1,0 +1,36 @@
+// ARTEX detection D1: Successful sign-in from an IP that sprayed the tenant
+// Platform  : Microsoft Sentinel scheduled analytics rule
+// Derived   : hunts 2A and 2B
+// Schedule  : run every 15 minutes over the last 1 day (set by the rule, so the query has no lookback filter)
+// Logic     : sprayer IPs are computed over the whole query period; only successes in the last 20 minutes
+//             raise an alert, so the same sign-in is not reported on every run. The 5-minute overlap allows
+//             for ingestion delay.
+// Tuning    : a large shared egress address (office NAT, VPN concentrator) can reach these thresholds through
+//             ordinary mistyped passwords. Add such addresses to trustedIPs before enabling.
+// Entities  : Account = UserPrincipalName, IP = IPAddress
+let trustedIPs = dynamic([]);   // for example ["198.51.100.7"]
+let minAttempts = 200;
+let minUsers = 20;
+let failCodes = dynamic(["50126", "50053", "50034", "50057"]);
+let signins = union isfuzzy=true
+    (SigninLogs
+     | project TimeGenerated, IPAddress, UserPrincipalName = tolower(UserPrincipalName),
+               ResultType, AppDisplayName),
+    (AADNonInteractiveUserSignInLogs
+     | project TimeGenerated, IPAddress, UserPrincipalName = tolower(UserPrincipalName),
+               ResultType, AppDisplayName);
+let sprayIPs = signins
+    | where ResultType in (failCodes)
+    | summarize FailedAttempts = count(), TargetedUsers = dcount(UserPrincipalName),
+                SprayStart = min(TimeGenerated) by IPAddress
+    | where FailedAttempts >= minAttempts and TargetedUsers >= minUsers
+    | where IPAddress !in (trustedIPs);
+signins
+| where TimeGenerated > ago(20m)
+| where ResultType == "0"
+| join kind=inner sprayIPs on IPAddress
+| summarize FirstSuccess = min(TimeGenerated), LastSuccess = max(TimeGenerated),
+            Apps = make_set(AppDisplayName, 10),
+            FailedAttempts = max(FailedAttempts), TargetedUsers = max(TargetedUsers),
+            SprayStart = min(SprayStart)
+          by UserPrincipalName, IPAddress

@@ -1,0 +1,44 @@
+// ARTEX hunt 3A: ARTEX request markers in web logs
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : W3CIISLog, AppServiceHTTPLogs, AGWAccessLogs
+// ATT&CK   : T1595.003 (Active Scanning: Wordlist Scanning), T1190 (Exploit Public-Facing Application)
+// Basis    : Reported. Markers from ThreatDefence: canary 404 path, unsigned JWT prefix (alg none),
+//            malformed OAuth callback, source map and config harvesting paths.
+// Notes    : High-confidence markers stand alone. Harvest markers (source maps, config, API docs) are common
+//            scanner behaviour, so they count only when two different markers hit the same site from one client.
+// Limit    : Headers and bodies are not in these logs. The unsigned JWT is seen only if it travels in the URL.
+// Variant  : Application Gateway logs in AzureDiagnostics -> see snippets/appgw-azurediagnostics-leg.kql
+// Docs     : docs/step-3-web-recon.md
+let lookback = datetime(2026-08-01);
+let uaHigh = @"(?i)(artex|scopeweaver|spa-api-recon)";
+let web = union isfuzzy=true
+    (W3CIISLog
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = cIP, UA = csUserAgent, Path = csUriStem,
+               Query = csUriQuery, Status = toint(scStatus), Site = sSiteName),
+    (AppServiceHTTPLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = CIp, UA = UserAgent, Path = CsUriStem,
+               Query = CsUriQuery, Status = toint(ScStatus), Site = CsHost),
+    (AGWAccessLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = ClientIp, UA = UserAgent, Path = RequestUri,
+               Query = RequestQuery, Status = toint(HttpStatus), Site = Host);
+web
+| extend Marker = case(
+    UA matches regex uaHigh, "ARTEX user agent",
+    Path contains "zzz-nonexistent", "Canary 404 path",
+    Query contains "notvalidb64", "Malformed OAuth callback probe",
+    Query contains "eyJhbGciOiJub25lIn0" or Path contains "eyJhbGciOiJub25lIn0", "Unsigned JWT (alg none)",
+    Path endswith ".js.map", "Source map harvest",
+    Path in~ ("/assets/config.json", "/env.js") or Path startswith "/swagger", "Config or API doc harvest",
+    "")
+| where isnotempty(Marker)
+| summarize Hits = count(), DistinctMarkers = dcount(Marker), Markers = make_set(Marker),
+            HighConfidence = countif(Marker in ("ARTEX user agent", "Canary 404 path",
+                                                "Malformed OAuth callback probe", "Unsigned JWT (alg none)")),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+            UserAgents = make_set(UA, 5), SamplePaths = make_set(Path, 10)
+          by ClientIP, Site
+| where HighConfidence > 0 or DistinctMarkers >= 2
+| order by HighConfidence desc, Hits desc

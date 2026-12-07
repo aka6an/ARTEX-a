@@ -1,0 +1,26 @@
+// ARTEX hunt 5A: Bulk Key Vault secret reads (AzureDiagnostics mode)
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AzureDiagnostics
+// ATT&CK   : T1555.006 (Credentials from Password Stores: Cloud Secrets Management Stores)
+// Basis    : Microsoft reports Key Vault access in ARTEX intrusions. The threshold (20 reads across 3 vaults in
+//            15 minutes) is ThreatDefence's generic starting point; they cite no specific intrusion for it.
+// Notes    : Use this when Key Vault diagnostic settings write to AzureDiagnostics. If they write to the
+//            resource-specific table, use 5A-alt instead.
+//            Few vaults? Set minVaults to 1 and raise minSecretReads.
+// Docs     : docs/step-5-cloud-control-plane.md
+let lookback = datetime(2026-08-01);
+let minSecretReads = 20;
+let minVaults = 3;
+AzureDiagnostics
+| where TimeGenerated >= lookback
+| where ResourceProvider == "MICROSOFT.KEYVAULT"
+| where OperationName in ("SecretGet", "SecretList")
+| extend CallerApp = tostring(column_ifexists("identity_claim_appid_g", "")),
+         CallerObjectId = tostring(column_ifexists(
+             "identity_claim_http_schemas_microsoft_com_identity_claims_objectidentifier_g", ""))
+| summarize SecretReads = countif(OperationName == "SecretGet"),
+            SecretLists = countif(OperationName == "SecretList"),
+            Vaults = dcount(Resource), VaultNames = make_set(Resource, 20)
+          by CallerIPAddress, CallerApp, CallerObjectId, Window = bin(TimeGenerated, 15m)
+| where SecretReads >= minSecretReads and Vaults >= minVaults
+| order by SecretReads desc

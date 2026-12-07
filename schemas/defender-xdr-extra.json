@@ -1,0 +1,50 @@
+{
+  "_comment": "Hand-maintained. Defender XDR advanced hunting differences that are not in the Azure Monitor table reference. Every entry names the Microsoft Learn page it was taken from.",
+  "timestampOverlay": {
+    "description": "In Defender XDR advanced hunting the event time column is Timestamp. The same tables streamed to a Sentinel workspace expose TimeGenerated instead. The validator adds Timestamp to these tables for files under a defender-xdr folder.",
+    "source": "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table",
+    "verified": "2026-12-05",
+    "column": { "Timestamp": "datetime" },
+    "appliesTo": [
+      "DeviceProcessEvents", "DeviceFileEvents", "DeviceNetworkEvents", "DeviceEvents",
+      "AlertInfo", "AlertEvidence"
+    ]
+  },
+  "tables": {
+    "EntraIdSpnSignInEvents": {
+      "source": "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-entraidspnsigninevents-table",
+      "verified": "2026-12-05",
+      "note": "Requires Microsoft Entra ID P2. Replaced AADSpnSignInEventsBeta.",
+      "columns": {
+        "Timestamp": "datetime",
+        "Application": "string",
+        "ApplicationId": "string",
+        "IsManagedIdentity": "bool",
+        "ErrorCode": "int",
+        "CorrelationId": "string",
+        "ServicePrincipalName": "string",
+        "ServicePrincipalId": "string",
+        "ResourceDisplayName": "string",
+        "ResourceId": "string",
+        "ResourceTenantId": "string",
+        "IPAddress": "string",
+        "Country": "string",
+        "State": "string",
+        "City": "string",
+        "Latitude": "string",
+        "Longitude": "string",
+        "RequestId": "string",
+        "ReportId": "string",
+        "IsConfidentialClient": "bool",
+        "GatewayJA4": "string",
+        "SessionId": "string",
+        "UserAgent": "string",
+        "TenantId": "string",
+        "Type": "string",
+        "SourceSystem": "string",
+        "TimeGenerated": "datetime",
+        "UniqueTokenId": "string"
+      }
+    }
+  }
+}

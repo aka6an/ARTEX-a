@@ -1,0 +1,29 @@
+// ARTEX hunt 5C: Bulk blob downloads from Azure Storage
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : StorageBlobLogs
+// ATT&CK   : T1530 (Data from Cloud Storage)
+// Basis    : Judgment. A generic collection hunt. Microsoft's Storm-0940 advisory hunts cloud storage access with
+//            a Defender table; this is a Log Analytics equivalent. The thresholds (500 objects or 500 MB in 15
+//            minutes) are a starting point taken from a peer pack, not a reported figure.
+// Notes    : CallerIpAddress in this table includes the source port, which changes on every connection. The
+//            query strips it; grouping on the raw value would split one client into hundreds of rows.
+//            A bulk download is not proof of theft. Backup, replication and analytics jobs do the same.
+//            Storage diagnostic settings must send StorageRead logs to the workspace.
+// Docs     : docs/step-5-cloud-control-plane.md
+let lookback = datetime(2026-08-01);
+let minObjects = 500;
+let minBytes = 524288000;   // 500 MB
+StorageBlobLogs
+| where TimeGenerated >= lookback
+| where OperationName in~ ("GetBlob", "GetBlobVersion")
+| where toint(StatusCode) between (200 .. 299)
+| extend CallerIP = coalesce(extract(@"^(.*):\d+$", 1, CallerIpAddress), CallerIpAddress),
+         Object = tostring(split(Uri, "?")[0])
+| summarize Downloads = count(), Objects = dcount(Object),
+            BytesDownloaded = sum(ResponseBodySize),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+          by CallerIP, RequesterObjectId, RequesterAppId, AccountName, AuthenticationType,
+             Window = bin(TimeGenerated, 15m)
+| where Objects >= minObjects or BytesDownloaded >= minBytes
+| extend MegabytesDownloaded = round(BytesDownloaded / 1048576.0, 1)
+| order by BytesDownloaded desc

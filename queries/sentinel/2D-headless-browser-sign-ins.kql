@@ -1,0 +1,55 @@
+// ARTEX hunt 2D: Headless browser sign-ins, and MFA completed after a pause
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : SigninLogs, AADNonInteractiveUserSignInLogs
+// ATT&CK   : T1078.004 (Valid Accounts: Cloud Accounts), T1111 (Multi-Factor Authentication Interception)
+// Basis    : Reported, from ThreatDefence's reading of the ARTEX source code. ARTEX has no Entra module. To sign
+//            in to an application it drives a bundled Playwright browser, whose user agent says "HeadlessChrome"
+//            unless the operator overrides it. MFA prompts are handed to the human operator, which pauses the
+//            agent. In the logs that reads as an MFA interrupt from a headless client, a silence of one to
+//            fifteen minutes, then a success from the same user and address.
+// Judgment : This version keys on "HeadlessChrome" only. ThreatDefence's hunt also includes generic script clients.
+// Notes    : The user agent disappears if the operator sets one. The pause does not depend on it, but this query
+//            only looks for the pause after a headless interrupt.
+//            Your own synthetic monitoring and test automation use headless browsers too. Allow-list them.
+// Result codes: 50074, 50076 and 50079 are MFA-required interrupts (Microsoft Entra AADSTS reference).
+// Docs     : docs/step-2-password-spray.md
+let lookback = datetime(2026-08-01);
+let interruptCodes = dynamic(["50074", "50076", "50079"]);
+let signins = union isfuzzy=true
+    (SigninLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, UserPrincipalName = tolower(UserPrincipalName), IPAddress,
+               UserAgent, ResultType, AppDisplayName),
+    (AADNonInteractiveUserSignInLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, UserPrincipalName = tolower(UserPrincipalName), IPAddress,
+               UserAgent, ResultType, AppDisplayName);
+let headless = signins
+    | where UserAgent has "HeadlessChrome";
+let relays = headless
+    | where ResultType in (interruptCodes)
+    | project InterruptTime = TimeGenerated, UserPrincipalName, IPAddress
+    | join kind=inner (
+        signins
+        | where ResultType == "0"
+        | project SuccessTime = TimeGenerated, UserPrincipalName, IPAddress
+      ) on UserPrincipalName, IPAddress
+    | extend PauseMin = datetime_diff("minute", SuccessTime, InterruptTime)
+    | where PauseMin between (1 .. 15)
+    | summarize RelayedSuccesses = dcount(SuccessTime), ShortestPauseMin = min(PauseMin)
+              by UserPrincipalName, IPAddress;
+headless
+| summarize Attempts = count(),
+            Successes = countif(ResultType == "0"),
+            MfaInterrupts = countif(ResultType in (interruptCodes)),
+            Apps = make_set(AppDisplayName, 10), ResultCodes = make_set(ResultType, 10),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+          by UserPrincipalName, IPAddress
+| join kind=leftouter relays on UserPrincipalName, IPAddress
+| extend Priority = case(
+    RelayedSuccesses > 0, "HIGH - MFA completed after a pause, as when an operator relays the code",
+    Successes > 0, "Medium - a headless browser signed in",
+    "Low - attempts only")
+| project Priority, UserPrincipalName, IPAddress, Attempts, Successes, MfaInterrupts,
+          RelayedSuccesses, ShortestPauseMin, Apps, ResultCodes, FirstSeen, LastSeen
+| order by Priority asc, Successes desc

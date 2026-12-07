@@ -1,0 +1,38 @@
+// ARTEX hunt 4A: One IP trying several service principals in an hour
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AADServicePrincipalSignInLogs
+// ATT&CK   : T1110 (Brute Force), T1078.004 (Valid Accounts: Cloud Accounts)
+// Basis    : Reported. Microsoft's hunt flags an IP with 3+ service principals per hour and both a success and
+//            a failure. Error codes 7000215 (invalid client secret) and 7000222 (expired client secret) are the
+//            ones Microsoft counts as secret guessing.
+// Notes    : HIGH = a credential worked after failures from the same address. Treat that service principal as
+//            compromised. Shared egress addresses used by your own automation will appear as Medium.
+//            Microsoft's table reference describes ResultType as "Success or Failure" with the error code in
+//            ResultSignature, while its sample queries and most tenants show "0" and the code in ResultType.
+//            The query accepts both shapes. Run `AADServicePrincipalSignInLogs | summarize count() by
+//            ResultType, ResultSignature` once to see which your workspace has.
+//            SuccessKeyIds lists the credential key IDs that worked: those are the secrets to rotate.
+// Variant  : Defender XDR -> queries/defender-xdr/4A-xdr-service-principal-sweep.kql
+// Docs     : docs/step-4-workload-identity.md
+let lookback = datetime(2026-08-01);
+let minServicePrincipals = 3;
+AADServicePrincipalSignInLogs
+| where TimeGenerated >= lookback
+| extend Succeeded = ResultType in~ ("0", "Success"),
+         ErrorCode = iff(ResultType matches regex @"^\d+$", ResultType, ResultSignature)
+| summarize ServicePrincipals = dcount(ServicePrincipalId),
+            Names = make_set(ServicePrincipalName, 20),
+            Failures = countif(not(Succeeded)),
+            Successes = countif(Succeeded),
+            SecretErrors = countif(ErrorCode in ("7000215", "7000222")),
+            SucceededAs = make_set_if(ServicePrincipalName, Succeeded, 20),
+            SuccessKeyIds = make_set_if(ServicePrincipalCredentialKeyId,
+                                        Succeeded and isnotempty(ServicePrincipalCredentialKeyId), 10),
+            Resources = make_set(ResourceDisplayName, 10),
+            UserAgents = make_set(UserAgent, 5)
+          by IPAddress, Hour = bin(TimeGenerated, 1h)
+| where ServicePrincipals >= minServicePrincipals and Failures > 0
+| extend Priority = iff(Successes > 0,
+                        "HIGH - a credential worked after failures",
+                        "Medium - attempts only")
+| order by Priority asc, Failures desc

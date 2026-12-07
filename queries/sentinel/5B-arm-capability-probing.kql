@@ -1,0 +1,22 @@
+// ARTEX hunt 5B: Azure Resource Manager capability probing
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AzureActivity
+// ATT&CK   : T1580 (Cloud Infrastructure Discovery), T1526 (Cloud Service Discovery)
+// Basis    : Reported. ThreatDefence observed an ARM deployments/validate sweep across 11 resource types in about
+//            8 seconds, and hunts for 5+ validation calls per caller and IP in one minute.
+// Judgment : The second condition (8+ distinct failed operations in a minute) is mine.
+// Notes    : Validations are counted by CorrelationId because the activity log writes several rows per operation.
+//            CI/CD pipelines that run what-if or validate will match. Allow-list their callers.
+// Docs     : docs/step-5-cloud-control-plane.md
+let lookback = datetime(2026-08-01);
+let minValidations = 5;
+let minFailedOperations = 8;
+AzureActivity
+| where TimeGenerated >= lookback
+| summarize Validations = dcountif(CorrelationId, OperationNameValue has "deployments/validate"),
+            FailedOperations = dcountif(OperationNameValue, ActivityStatusValue in~ ("Failure", "Failed")),
+            Operations = make_set(OperationNameValue, 30),
+            Subscriptions = make_set(SubscriptionId, 10)
+          by Caller, CallerIpAddress, Minute = bin(TimeGenerated, 1m)
+| where Validations >= minValidations or FailedOperations >= minFailedOperations
+| order by Minute asc

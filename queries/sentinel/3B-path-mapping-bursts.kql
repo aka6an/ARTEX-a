@@ -1,0 +1,36 @@
+// ARTEX hunt 3B: Path-mapping bursts per client per minute
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : W3CIISLog, AppServiceHTTPLogs, AGWAccessLogs
+// ATT&CK   : T1595.003 (Active Scanning: Wordlist Scanning)
+// Basis    : Reported. Microsoft's request-burst hunt uses 100+ distinct paths with 50+ client errors
+//            per client IP per minute.
+// Notes    : Vulnerability scanners and authorised testers match this. Keep an allow list of their addresses.
+// Docs     : docs/step-3-web-recon.md
+let lookback = datetime(2026-08-01);
+let minDistinctPaths = 100;
+let minClientErrors = 50;
+let web = union isfuzzy=true
+    (W3CIISLog
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = cIP, UA = csUserAgent, Path = csUriStem,
+               Status = toint(scStatus), Site = sSiteName),
+    (AppServiceHTTPLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = CIp, UA = UserAgent, Path = CsUriStem,
+               Status = toint(ScStatus), Site = CsHost),
+    (AGWAccessLogs
+     | where TimeGenerated >= lookback
+     | project TimeGenerated, ClientIP = ClientIp, UA = UserAgent, Path = RequestUri,
+               Status = toint(HttpStatus), Site = Host);
+web
+| summarize Requests = count(), DistinctPaths = dcount(Path),
+            ClientErrors = countif(Status between (400 .. 499)),
+            ServerErrors = countif(Status >= 500),
+            SampleUserAgent = take_any(UA)
+          by ClientIP, Site, Minute = bin(TimeGenerated, 1m)
+| where DistinctPaths >= minDistinctPaths and ClientErrors >= minClientErrors
+| summarize BurstMinutes = count(), PeakPaths = max(DistinctPaths), TotalRequests = sum(Requests),
+            FirstBurst = min(Minute), LastBurst = max(Minute),
+            UserAgents = make_set(SampleUserAgent, 10)
+          by ClientIP, Site
+| order by PeakPaths desc

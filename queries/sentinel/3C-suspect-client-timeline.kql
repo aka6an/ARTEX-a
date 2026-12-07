@@ -1,0 +1,34 @@
+// ARTEX hunt 3C: Hourly timeline of what a suspect client did to each site
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : W3CIISLog, AppServiceHTTPLogs, AGWAccessLogs
+// ATT&CK   : T1190 (Exploit Public-Facing Application)
+// Basis    : Judgment. A pivot query, not a detection.
+// Usage    : Replace the placeholder address with client IPs from 3A and 3B. Look for the hour where client
+//            errors fall away and 2xx responses begin on write methods: that is the likely exploitation point.
+// Docs     : docs/step-3-web-recon.md
+let suspectIPs = dynamic(["203.0.113.10"]);   // replace with IPs from 3A and 3B
+let lookback = datetime(2026-08-01);
+let web = union isfuzzy=true
+    (W3CIISLog
+     | where TimeGenerated >= lookback and cIP in (suspectIPs)
+     | project TimeGenerated, ClientIP = cIP, Method = csMethod, Path = csUriStem,
+               Status = toint(scStatus), Site = sSiteName),
+    (AppServiceHTTPLogs
+     | where TimeGenerated >= lookback and CIp in (suspectIPs)
+     | project TimeGenerated, ClientIP = CIp, Method = CsMethod, Path = CsUriStem,
+               Status = toint(ScStatus), Site = CsHost),
+    (AGWAccessLogs
+     | where TimeGenerated >= lookback and ClientIp in (suspectIPs)
+     | project TimeGenerated, ClientIP = ClientIp, Method = HttpMethod, Path = RequestUri,
+               Status = toint(HttpStatus), Site = Host);
+web
+| extend IsWrite = Method in~ ("POST", "PUT", "PATCH", "DELETE"),
+         Is2xx = Status between (200 .. 299)
+| summarize Requests = count(), DistinctPaths = dcount(Path),
+            Success2xx = countif(Is2xx),
+            ClientErrors = countif(Status between (400 .. 499)),
+            ServerErrors = countif(Status >= 500),
+            Writes = countif(IsWrite),
+            SuccessfulWritePaths = make_set_if(Path, Is2xx and IsWrite, 25)
+          by ClientIP, Site, Hour = bin(TimeGenerated, 1h)
+| order by ClientIP asc, Site asc, Hour asc

@@ -1,0 +1,33 @@
+// ARTEX hunt 4D: OAuth consent and permission grants
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AuditLogs
+// ATT&CK   : T1098.003 (Account Manipulation: Additional Cloud Roles), T1528 (Steal Application Access Token)
+// Basis    : Judgment. Microsoft's ARTEX guidance tells defenders to restrict user consent and review OAuth
+//            applications. It publishes no consent hunt. This one lists every grant so a reviewer can judge it.
+//            Activity names are from Microsoft's Entra audit activity reference.
+// Notes    : HighPrivilegeHint is a sorting aid, not a filter. Some audit records carry only permission GUIDs,
+//            so filtering on permission names would silently drop them. Resolve GUIDs during triage.
+//            GrantedByApp marks a grant made by an application and not a person: review those first.
+// Docs     : docs/step-4-workload-identity.md
+let lookback = datetime(2026-08-01);
+let highPrivilege = dynamic(["RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All",
+                             "Application.ReadWrite.All", "Directory.ReadWrite.All",
+                             "Mail.ReadWrite", "Mail.Send", "Files.ReadWrite.All",
+                             "Sites.FullControl.All", "full_access_as_app"]);
+AuditLogs
+| where TimeGenerated >= lookback
+| where Result =~ "success"
+| where OperationName in~ ("Consent to application", "Add delegated permission grant",
+                           "Add app role assignment to service principal")
+| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),
+                          tostring(InitiatedBy.app.displayName),
+                          tostring(InitiatedBy.app.servicePrincipalId)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         GrantedByApp = isnotempty(tostring(InitiatedBy.app.servicePrincipalId)),
+         Target = tostring(TargetResources[0].displayName),
+         Targets = tostring(TargetResources)
+| extend HighPrivilegeHint = Targets has_any (highPrivilege),
+         AdminConsentHint = Targets has "IsAdminConsent" and Targets has "True"
+| project TimeGenerated, OperationName, Actor, ActorIP, GrantedByApp, Target,
+          HighPrivilegeHint, AdminConsentHint, Targets, CorrelationId
+| order by GrantedByApp desc, HighPrivilegeHint desc, TimeGenerated desc

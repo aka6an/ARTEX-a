@@ -1,0 +1,50 @@
+// ARTEX hunt 1D: Sign-ins and Graph calls by the ConnectWise applications named in the campaign
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AADServicePrincipalSignInLogs, MicrosoftGraphActivityLogs
+// ATT&CK   : T1078.004 (Valid Accounts: Cloud Accounts), T1199 (Trusted Relationship)
+// Basis    : Reported. Application IDs, addresses and user agents from Microsoft's 21 October 2026 Storm-0940
+//            advisory. Microsoft's text refers to four application IDs but lists these three.
+// Notes    : An application ID in your tenant means exposure, not compromise. These are legitimate ConnectWise
+//            applications. The signal is who used them, from where, and with what client.
+//            The user agents are ordinary script clients. They are context, never a finding alone.
+//            A row with no campaign address still needs every source address explained.
+// Docs     : docs/step-1-indicator-sweep.md
+let lookback = datetime(2026-10-01);
+let campaignApps = datatable(AppId:string, AppName:string)[
+    "506e08f9-6e9a-4da4-942b-a099a03644ae", "ConnectWise Cloud Backup",
+    "24205314-2b89-4e07-a2a4-579e898a5640", "ConnectWise - MS Teams",
+    "0de14c77-b9b0-4137-9360-34878a929827", "ConnectWise - MS Graph"
+];
+let appIds = dynamic(["506e08f9-6e9a-4da4-942b-a099a03644ae",
+                      "24205314-2b89-4e07-a2a4-579e898a5640",
+                      "0de14c77-b9b0-4137-9360-34878a929827"]);
+let coreIPs = dynamic(["144.172.64.128", "144.172.64.99", "144.172.64.60"]);
+let vpnIPs = dynamic(["187.15.88.186", "187.15.90.217", "187.15.89.186"]);
+let vpnStart = datetime(2026-10-15);
+let vpnEnd = datetime(2026-10-17);
+let campaignUAs = dynamic(["Python-urllib/3.12", "python-requests/2.31.0", "python-requests/2.34.2",
+                           "curl/7.88.1", "azure-toolkit/1.0"]);
+union isfuzzy=true
+  (AADServicePrincipalSignInLogs
+   | where TimeGenerated >= lookback and AppId in (appIds)
+   | project TimeGenerated, Source = "ServicePrincipalSignIn", AppId, IP = IPAddress, UA = UserAgent,
+             Detail = strcat(ResourceDisplayName, " result=", ResultType)),
+  (MicrosoftGraphActivityLogs
+   | where TimeGenerated >= lookback and AppId in (appIds)
+   | project TimeGenerated, Source = "GraphActivity", AppId, IP = IPAddress, UA = UserAgent,
+             Detail = strcat(RequestMethod, " ", RequestUri, " -> ", ResponseStatusCode))
+| extend CampaignIP = IP in (coreIPs) or (IP in (vpnIPs) and TimeGenerated >= vpnStart and TimeGenerated < vpnEnd),
+         CampaignUA = UA in~ (campaignUAs)
+| summarize Events = count(),
+            CampaignIPEvents = countif(CampaignIP), CampaignUAEvents = countif(CampaignUA),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+            SourceIPs = make_set(IP, 25), UserAgents = make_set(UA, 10), Samples = make_set(Detail, 10)
+          by AppId, Source, Day = bin(TimeGenerated, 1d)
+| lookup kind=leftouter campaignApps on AppId
+| extend Priority = case(
+    CampaignIPEvents > 0, "HIGH - a campaign address used this application",
+    CampaignUAEvents > 0, "Medium - a user agent seen in the campaign",
+    "Review - confirm every source address")
+| project Day, Priority, AppName, AppId, Source, Events, CampaignIPEvents, CampaignUAEvents,
+          SourceIPs, UserAgents, Samples, FirstSeen, LastSeen
+| order by Priority asc, Day asc

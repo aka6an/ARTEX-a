@@ -1,0 +1,33 @@
+// ARTEX hunt 1B: Everything a suspect IP touched
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : SigninLogs, AADNonInteractiveUserSignInLogs, AADServicePrincipalSignInLogs,
+//            MicrosoftGraphActivityLogs, AzureActivity
+// ATT&CK   : T1078.004 (Valid Accounts: Cloud Accounts)
+// Basis    : Judgment. A pivot query, not a detection.
+// Usage    : Replace the placeholder addresses (RFC 5737 documentation range) with IPs from 1A, 2A, 3A, 3B and 4A.
+// Docs     : docs/step-1-indicator-sweep.md
+let suspectIPs = dynamic(["203.0.113.10", "203.0.113.11"]);   // replace with your IPs
+let lookback = datetime(2026-08-01);
+union isfuzzy=true
+  (SigninLogs
+   | where TimeGenerated >= lookback and IPAddress in (suspectIPs)
+   | project TimeGenerated, Source = "SigninLogs", IP = IPAddress, Who = UserPrincipalName,
+             What = strcat(AppDisplayName, " result=", ResultType)),
+  (AADNonInteractiveUserSignInLogs
+   | where TimeGenerated >= lookback and IPAddress in (suspectIPs)
+   | project TimeGenerated, Source = "NonInteractiveSignIn", IP = IPAddress, Who = UserPrincipalName,
+             What = strcat(AppDisplayName, " result=", ResultType)),
+  (AADServicePrincipalSignInLogs
+   | where TimeGenerated >= lookback and IPAddress in (suspectIPs)
+   | project TimeGenerated, Source = "ServicePrincipalSignIn", IP = IPAddress, Who = ServicePrincipalName,
+             What = strcat(ResourceDisplayName, " result=", ResultType)),
+  (MicrosoftGraphActivityLogs
+   | where TimeGenerated >= lookback and IPAddress in (suspectIPs)
+   | project TimeGenerated, Source = "GraphActivity", IP = IPAddress,
+             Who = coalesce(UserId, ServicePrincipalId),
+             What = strcat(RequestMethod, " ", RequestUri, " -> ", ResponseStatusCode)),
+  (AzureActivity
+   | where TimeGenerated >= lookback and CallerIpAddress in (suspectIPs)
+   | project TimeGenerated, Source = "AzureActivity", IP = CallerIpAddress, Who = Caller,
+             What = strcat(OperationNameValue, " ", ActivityStatusValue))
+| order by TimeGenerated asc

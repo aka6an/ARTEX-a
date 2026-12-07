@@ -1,0 +1,21 @@
+// ARTEX hunt 5A-alt: Bulk Key Vault secret reads (resource-specific AZKVAuditLogs table)
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : AZKVAuditLogs
+// ATT&CK   : T1555.006 (Credentials from Password Stores: Cloud Secrets Management Stores)
+// Basis    : Same logic and thresholds as 5A.
+// Notes    : Use this when Key Vault diagnostic settings use resource-specific mode.
+//            Identity is the token identity presented with the request (user, service principal, or both).
+// Docs     : docs/step-5-cloud-control-plane.md
+let lookback = datetime(2026-08-01);
+let minSecretReads = 20;
+let minVaults = 3;
+AZKVAuditLogs
+| where TimeGenerated >= lookback
+| where OperationName in ("SecretGet", "SecretList")
+| extend CallerIdentity = tostring(Identity)
+| summarize SecretReads = countif(OperationName == "SecretGet"),
+            SecretLists = countif(OperationName == "SecretList"),
+            Vaults = dcount(_ResourceId), VaultIds = make_set(_ResourceId, 20)
+          by CallerIpAddress, CallerIdentity, Window = bin(TimeGenerated, 15m)
+| where SecretReads >= minSecretReads and Vaults >= minVaults
+| order by SecretReads desc

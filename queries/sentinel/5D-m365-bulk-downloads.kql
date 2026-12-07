@@ -1,0 +1,22 @@
+// ARTEX hunt 5D: Bulk file downloads from SharePoint and OneDrive
+// Platform : Microsoft Sentinel (Log Analytics)
+// Tables   : OfficeActivity
+// ATT&CK   : T1530 (Data from Cloud Storage), T1213.002 (Data from Information Repositories: SharePoint)
+// Basis    : Judgment. A generic collection hunt; no ARTEX report gives a threshold. The numbers (200 downloads
+//            or 100 distinct files in 15 minutes) are a starting point taken from a peer pack.
+// Notes    : Needs the Microsoft 365 connector with SharePoint activity enabled.
+//            The OneDrive sync client downloads in bulk on a new device. Check the user agent and the device.
+// Docs     : docs/step-5-cloud-control-plane.md
+let lookback = datetime(2026-08-01);
+let minDownloads = 200;
+let minFiles = 100;
+OfficeActivity
+| where TimeGenerated >= lookback
+| where Operation in~ ("FileDownloaded", "FileSyncDownloadedFull")
+| summarize Downloads = count(), Files = dcount(OfficeObjectId),
+            Sites = make_set(Site_Url, 10), SampleFiles = make_set(SourceFileName, 20),
+            UserAgents = make_set(UserAgent, 5),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+          by UserId, ClientIP, OfficeWorkload, Window = bin(TimeGenerated, 15m)
+| where Downloads >= minDownloads or Files >= minFiles
+| order by Files desc
